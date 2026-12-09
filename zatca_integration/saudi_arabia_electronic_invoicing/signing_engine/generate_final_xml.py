@@ -270,10 +270,15 @@ def _format_unit_price(unit_price):
 
 
 def _get_expected_line_extension_total(sales_invoice_doc, included):
-    """BT-106 must equal the sum of BT-131 before document-level allowances (BT-107)."""
+    """BT-106 must equal the sum of BT-131 before document-level allowances (BT-107).
+
+    Credit notes store discount_amount as negative. Use abs() so a document
+    allowance still means the lines stay at the gross amount.
+    """
     discount = flt(sales_invoice_doc.get("discount_amount") or 0)
+    has_doc_discount = abs(discount) > 0
     if sales_invoice_doc.currency == "SAR":
-        if discount > 0:
+        if has_doc_discount:
             amount = (
                 sales_invoice_doc.base_total
                 if not included
@@ -284,7 +289,7 @@ def _get_expected_line_extension_total(sales_invoice_doc, included):
             amount = (
                 sales_invoice_doc.base_net_total if not included else sales_invoice_doc.net_total
             )
-    elif discount > 0:
+    elif has_doc_discount:
         amount = (
             sales_invoice_doc.total if not included else flt(sales_invoice_doc.net_total) + discount
         )
