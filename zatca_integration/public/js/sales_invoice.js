@@ -44,7 +44,10 @@ frappe.ui.form.on('Sales Invoice', {
         check_multi_sales_invoice_enabled(frm, (enabled) => {
         frm.zatca_enabled = enabled;
         frm.toggle_display("custom_credit_details", enabled);
-        frm.toggle_display("custom_cn_ref", enabled);
+        // "Credit Note References" is not toggled with the multi-invoice
+        // feature: it stays available (per its own depends_on) on credit notes
+        // where the original invoice is not linked, so it can be filled
+        // manually as well.
         frm.toggle_display("custom_days_count", enabled);
         frm.toggle_display("custom_get_all_items", enabled);
         frm.toggle_display("custom_customer", enabled);
@@ -489,17 +492,33 @@ function fetch_available_qty(frm, cdt, cdn) {
 }
 
 function create_missing_cn_reference(frm) {
-    if (frm.doc.is_return === 1) {
-        const selected_invoices = new Set();
-
-        (frm.doc.custom_credit_details || []).forEach(row => {
-            if (row.sales_invoice) {
-                selected_invoices.add(row.sales_invoice);
-            }
-        });
-
-        frm.set_value('custom_cn_ref', Array.from(selected_invoices).join(', '));
+    if (frm.doc.is_return !== 1) {
+        return;
     }
+
+    // Keep the references that were entered manually and only append the
+    // invoice names coming from the Credit Details table. Overwriting the
+    // field here used to wipe manual entries on every save.
+    const references = split_cn_references(frm.doc.custom_cn_ref);
+
+    (frm.doc.custom_credit_details || []).forEach(row => {
+        if (row.sales_invoice && !references.includes(row.sales_invoice)) {
+            references.push(row.sales_invoice);
+        }
+    });
+
+    const value = references.join(', ');
+    if (value !== (frm.doc.custom_cn_ref || '')) {
+        frm.set_value('custom_cn_ref', value);
+    }
+}
+
+// References may be separated by commas, semicolons or new lines.
+function split_cn_references(value) {
+    return (value || '')
+        .split(/[,\n;]+/)
+        .map(reference => reference.trim())
+        .filter(reference => reference);
 }
 
 function get_pdf3a_generation_method(frm, callback) {
