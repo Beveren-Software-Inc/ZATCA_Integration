@@ -257,6 +257,9 @@ them from the bench directory:
 # JavaScript: quick-entry wrapping, field labels, required state, frappe.meta isolation
 node apps/zatca_integration/zatca_integration/test/js/test_quick_entry_address.js
 
+# JavaScript: Credit Note References (manual entries kept, Credit Details merged)
+node apps/zatca_integration/zatca_integration/test/js/test_credit_note_references.js
+
 # Python: Customer / Supplier -> Address hand-over helpers
 PYTHONPATH=apps/zatca_integration:apps/frappe env/bin/python -m unittest \
   zatca_integration.test.test_quick_entry_address
