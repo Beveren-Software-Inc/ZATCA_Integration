@@ -1,4 +1,7 @@
 frappe.ui.form.on("Company", {
+	refresh(frm) {
+		add_credit_note_reference_button(frm);
+	},
 	custom_zatca_setup(frm) {
 		run_zatca_vat_setup(frm);
 	},
@@ -176,3 +179,148 @@ function set_step_state(dialog, step_name, state, detail) {
 		$detail.text(__("Done"));
 	}
 }
+
+/* ---------------------------------------------------------------------------
+ * Credit Note References from the ZATCA matched invoice Excel report
+ * ------------------------------------------------------------------------- */
+
+function add_credit_note_reference_button(frm) {
+	if (frm.is_new()) {
+		return;
+	}
+
+	frm.add_custom_button(__("Update Credit Note References"), () => {
+		show_credit_note_reference_dialog(frm);
+	});
+}
+
+function show_credit_note_reference_dialog(frm) {
+	const dialog = new frappe.ui.Dialog({
+		title: __("Update Credit Note References from Excel"),
+		size: "large",
+		fields: [
+			{
+				fieldtype: "HTML",
+				fieldname: "instructions",
+				options: `<p class="text-muted small">${__(
+					"Upload the ZATCA matching Excel file. Every draft credit note of {0} listed in the {1} column will get the value of its {2} column saved in Credit Note References. A credit note listed on several rows collects all of its matched invoice numbers.",
+					[
+						`<b>${frappe.utils.escape_html(frm.doc.name)}</b>`,
+						`<b>${__("ERP NEXTInvoice No")}</b>`,
+						`<b>${__("Matched Invoice No")}</b>`,
+					]
+				)}</p>`,
+			},
+			{
+				fieldtype: "Attach",
+				fieldname: "excel_file",
+				label: __("Excel File (.xlsx)"),
+				reqd: 1,
+			},
+			{
+				fieldtype: "Check",
+				fieldname: "overwrite_existing",
+				label: __("Overwrite existing Credit Note References"),
+				default: 1,
+				description: __(
+					"When unchecked, credit notes that already have references are left untouched."
+				),
+			},
+		],
+		primary_action_label: __("Update Credit Notes"),
+		primary_action(values) {
+			if (!values.excel_file) {
+				frappe.msgprint(__("Please upload the Excel file with the matched invoices."));
+				return;
+			}
+
+			dialog.hide();
+			update_credit_note_references(frm, values);
+		},
+	});
+
+	dialog.show();
+	return dialog;
+}
+
+async function update_credit_note_references(frm, values) {
+	frappe.dom.freeze(__("Updating credit note references…"));
+
+	try {
+		const result = await frappe.xcall(
+			"zatca_integration.customization.company.update_credit_note_references_from_excel",
+			{
+				company: frm.doc.name,
+				file_url: values.excel_file,
+				overwrite_existing: cint(values.overwrite_existing),
+			}
+		);
+		show_credit_note_reference_result(result);
+	} catch (e) {
+		// frappe.xcall already displays the server error
+	} finally {
+		frappe.dom.unfreeze();
+	}
+}
+
+function show_credit_note_reference_result(result) {
+	const updated = result.updated || [];
+	const unchanged = result.unchanged || [];
+	const skipped = result.skipped || [];
+
+	const summary = [
+		[__("Credit notes in file"), result.credit_notes_in_file || 0],
+		[__("Credit notes updated"), updated.length],
+		[__("Already up to date"), unchanged.length],
+		[__("Skipped"), skipped.length],
+	]
+		.map(([label, value]) => `<tr><td>${label}</td><td class="text-right"><b>${value}</b></td></tr>`)
+		.join("");
+
+	let message = `<table class="table table-bordered" style="margin-bottom:12px;">${summary}</table>`;
+
+	if (updated.length) {
+		message +=
+			`<h5>${__("Updated Credit Notes")}</h5>` +
+			build_result_table(
+				[__("Credit Note"), __("Credit Note References")],
+				updated.map((row) => [row.name, row.custom_cn_ref])
+			);
+	}
+
+	if (skipped.length) {
+		message +=
+			`<h5 style="margin-top:16px;">${__("Skipped")}</h5>` +
+			build_result_table(
+				[__("Credit Note"), __("Reason")],
+				skipped.map((row) => [row.name, row.reason])
+			);
+	}
+
+	frappe.msgprint({
+		title: __("Credit Note References Update"),
+		message: message,
+		wide: true,
+		indicator: updated.length ? "green" : "orange",
+	});
+}
+
+function build_result_table(headers, rows) {
+	const head = headers.map((header) => `<th>${header}</th>`).join("");
+	const body = rows
+		.map(
+			(row) =>
+				`<tr>${row
+					.map((cell) => `<td>${frappe.utils.escape_html(cstr(cell || ""))}</td>`)
+					.join("")}</tr>`
+		)
+		.join("");
+
+	return `<div style="max-height:260px;overflow-y:auto;">
+		<table class="table table-bordered table-sm">
+			<thead><tr>${head}</tr></thead>
+			<tbody>${body}</tbody>
+		</table>
+	</div>`;
+}
+

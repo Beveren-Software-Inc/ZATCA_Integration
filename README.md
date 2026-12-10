@@ -207,6 +207,24 @@ vii *B2C Auto Sales Submission + Submission Frequency*
 
 ![Company Configuration](docs/screenshots/Company_Settings.png)
 
+#### Updating Credit Note References from the matching Excel report
+
+Open a saved **Company** and click **Update Credit Note References** in the form
+toolbar. Upload the ZATCA matching report (`.xlsx`) and every **draft** credit
+note of that company listed in the file gets its **Credit Note References**
+(`custom_cn_ref`) set from the **Matched Invoice No** column.
+
+- The header may sit below a title row (`ERP NEXTInvoice No` /
+  `Matched Invoice No`); rows above it are ignored.
+- Every row of the file is processed in one request, so the list view's page
+  size (20/200…) does not limit which credit notes get updated.
+- A credit note that appears on several rows (several returned items) collects
+  all of its matched invoice numbers, de-duplicated, in file order.
+- Existing values are overwritten by default; untick *Overwrite existing Credit
+  Note References* to leave already-filled credit notes untouched.
+- Invoices that are missing, submitted, not credit notes, or belong to another
+  company are skipped and listed in the summary dialog.
+
 ### 3. **Sales and Purchase Taxes and Charges Template**
 1. Configure Tax Type: Standard vs Zero or Exempt
 2. For Zero and Exempt rates, choose the appropriate reason if you use these tax types
@@ -263,6 +281,10 @@ node apps/zatca_integration/zatca_integration/test/js/test_credit_note_reference
 # Python: Customer / Supplier -> Address hand-over helpers
 PYTHONPATH=apps/zatca_integration:apps/frappe env/bin/python -m unittest \
   zatca_integration.test.test_quick_entry_address
+
+# Python: Company > "Update Credit Note References" Excel parser
+PYTHONPATH=apps/zatca_integration:apps/frappe env/bin/python -m unittest \
+  zatca_integration.test.test_credit_note_excel
 ```
 
 The Python suite also runs on a site with
