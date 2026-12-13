@@ -265,10 +265,14 @@ def _get_item_wise_tax(lines, doctype, tax_table, invoice_filters, params):
         key = (line.name, line.item_code or line.item_name)
         lines_by_key.setdefault(key, []).append(line)
 
+    # Only purchase tax rows can be "Deduct"; Sales Taxes and Charges has no such column.
+    sign = "1"
+    if doctype == "Purchase Invoice":
+        sign = "IF(IFNULL(tax.add_deduct_tax, '') = 'Deduct', -1, 1)"
+
     tax_rows = frappe.db.sql(
         f"""
-		SELECT tax.parent, tax.item_wise_tax_detail,
-			{"IF(IFNULL(tax.add_deduct_tax, '') = 'Deduct', -1, 1)" if doctype == "Purchase Invoice" else "1"} AS sign
+		SELECT tax.parent, tax.item_wise_tax_detail, {sign} AS sign
 		FROM `tab{tax_table}` tax
 		INNER JOIN `tab{doctype}` inv ON inv.name = tax.parent
 		WHERE tax.parenttype = %(doctype)s AND {invoice_filters}
@@ -291,7 +295,7 @@ def _get_item_wise_tax(lines, doctype, tax_table, invoice_filters, params):
             key_lines = lines_by_key.get((tax.parent, item_key))
             if not key_lines:
                 continue
-            if isinstance(value, (list, tuple)):
+            if isinstance(value, list | tuple):
                 rate = flt(value[0]) if value else 0.0
                 amount = flt(value[1]) if len(value) > 1 else 0.0
             else:
