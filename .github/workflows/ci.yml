@@ -73,7 +73,12 @@ jobs:
             ${{ runner.os }}-yarn-
 
       - name: Install MariaDB Client
-        run: sudo apt-get install mariadb-client
+        run: |
+          sudo apt-get install mariadb-client
+          # Newer MariaDB clients require SSL by default, which the mariadb:10.6
+          # service does not offer. ~/.my.cnf also covers the client Frappe runs
+          # during `bench new-site`.
+          printf '[client]\nskip-ssl\n' > ~/.my.cnf
 
       - name: Setup
         run: |
