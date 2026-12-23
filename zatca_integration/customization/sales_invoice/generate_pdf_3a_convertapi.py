@@ -316,7 +316,7 @@ def generate_pdf3a_with_xml(invoice_name, print_format):
             if existing_file:
                 # Update existing file
                 file_doc = frappe.get_doc("File", existing_file)
-                file_doc.content = final_pdf_content
+                file_doc.save_file(content=final_pdf_content, overwrite=True)
                 file_doc.save()
             else:
                 # Create new file
