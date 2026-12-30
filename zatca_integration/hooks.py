@@ -357,6 +357,7 @@ doc_events = {
             "zatca_integration.overrides.sales_invoice.on_cancel",
             "zatca_integration.customization.sales_invoice.sales_invoice.set_retention_status",
         ],
+        "on_trash": "zatca_integration.overrides.sales_invoice.on_trash",
     },
     "POS Invoice": {
         "on_submit": [

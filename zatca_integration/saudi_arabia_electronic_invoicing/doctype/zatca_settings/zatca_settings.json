@@ -14,7 +14,9 @@
   "cities_section",
   "extra_saudi_cities",
   "retention_section",
-  "subtract_retention_from_outstanding"
+  "subtract_retention_from_outstanding",
+  "dummy_invoices_section",
+  "allow_deletion_of_dummy_invoices"
  ],
  "fields": [
   {
@@ -69,13 +71,25 @@
    "fieldname": "subtract_retention_from_outstanding",
    "fieldtype": "Check",
    "label": "Subtract Retention from Outstanding"
+  },
+  {
+   "fieldname": "dummy_invoices_section",
+   "fieldtype": "Section Break",
+   "label": "Dummy Invoices"
+  },
+  {
+   "default": "0",
+   "description": "Allow Sales Invoices submitted to ZATCA to be cancelled, and allow cancelled Sales Invoices to be deleted together with their ledger entries. This applies to all Sales Invoices and only removes them from ERPNext. Turn it off once cleanup is done.",
+   "fieldname": "allow_deletion_of_dummy_invoices",
+   "fieldtype": "Check",
+   "label": "Allow Deletion of Dummy Invoices"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "issingle": 1,
  "links": [],
- "modified": "2026-11-12 13:10:00.000000",
+ "modified": "2026-12-30 09:30:00.000000",
  "modified_by": "Administrator",
  "module": "Saudi Arabia Electronic Invoicing",
  "name": "Zatca Settings",

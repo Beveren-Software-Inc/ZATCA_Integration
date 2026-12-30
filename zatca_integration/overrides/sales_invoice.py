@@ -5,7 +5,7 @@ import erpnext
 import frappe
 from erpnext.accounts.doctype.sales_invoice.sales_invoice import SalesInvoice
 from erpnext.accounts.utils import get_account_currency
-from frappe.utils import flt
+from frappe.utils import cint, flt
 
 
 class CustomSalesInvoice(SalesInvoice):
@@ -213,8 +213,14 @@ def make_regional_gl_entries(gl_entries, doc):
     return gl_entries
 
 
+def is_dummy_invoice_deletion_allowed():
+    """Zatca Settings switch; stays off when the field is unset or not migrated."""
+    settings = frappe.db.get_singles_dict("Zatca Settings") or {}
+    return bool(cint(settings.get("allow_deletion_of_dummy_invoices")))
+
+
 def on_cancel(doc, method):
-    if doc.custom_validation_results is not None:
+    if doc.custom_validation_results is not None and not is_dummy_invoice_deletion_allowed():
         frappe.throw(
             (
                 "<span style='color:red; font-weight:thin;'>"
@@ -223,3 +229,30 @@ def on_cancel(doc, method):
             ),
             title="Action Not Allowed",
         )
+
+
+def on_trash(doc, method=None):
+    """Remove a cancelled invoice's ledger entries so ERPNext lets it be deleted.
+
+    Mirrors ERPNext's "Delete Accounting and Stock Ledger entries" cleanup for
+    this invoice only. Runs after the controller's on_trash, which still blocks
+    deletion when Immutable Ledger is enabled.
+    """
+    if doc.docstatus != 2 or not is_dummy_invoice_deletion_allowed():
+        return
+    if frappe.get_single_value("Accounts Settings", "delete_linked_ledger_entries"):
+        return  # ERPNext has already cleaned up
+
+    from erpnext.accounts.utils import delete_exchange_gain_loss_journal
+
+    delete_exchange_gain_loss_journal(doc)
+
+    voucher = {"voucher_type": doc.doctype, "voucher_no": doc.name}
+    frappe.db.delete("Payment Ledger Entry", voucher)
+    frappe.db.delete(
+        "Payment Ledger Entry",
+        {"against_voucher_type": doc.doctype, "against_voucher_no": doc.name, "delinked": 1},
+    )
+    frappe.db.delete("GL Entry", voucher)
+    frappe.db.delete("Stock Ledger Entry", voucher)
+    doc._remove_advance_payment_ledger_entries()
