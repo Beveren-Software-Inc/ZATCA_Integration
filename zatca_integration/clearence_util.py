@@ -294,14 +294,29 @@ def _handle_success_response(doc, response_json, invoice_data, invoice_request, 
     display_error_ui(response_json.get("validationResults", ""), doc)
 
 
+def _invoice_already_submitted(doc):
+    """True only when the invoice was submitted before this request.
+
+    Frappe sets docstatus to 1 before before_submit runs, so the in-memory
+    value alone cannot tell a normal submit from a later Report or restore.
+    """
+    if doc.get("docstatus") != 1 or not doc.get("name"):
+        return False
+    return frappe.db.get_value(doc.doctype, doc.name, "docstatus") == 1
+
+
 def _attach_invoice_file(doc, fieldname, file_doc):
     """Store a generated file on the invoice and attach it to that field.
 
-    Draft invoices are saved by the submit that follows. Already submitted
-    invoices, including Report/resend and the background reporting job, never
-    save again, so the file link is written directly.
+    A normal submit still only sets the field on the document. The submit
+    save writes the link and attaches the file, as before. Invoices that
+    were already submitted never save again, so those links are written
+    directly.
     """
     doc.set(fieldname, file_doc.file_url)
+    if not _invoice_already_submitted(doc):
+        return
+
     frappe.db.set_value(
         "File",
         file_doc.name,
@@ -312,14 +327,13 @@ def _attach_invoice_file(doc, fieldname, file_doc):
         },
         update_modified=False,
     )
-    if doc.get("docstatus") == 1:
-        frappe.db.set_value(
-            doc.doctype,
-            doc.name,
-            fieldname,
-            file_doc.file_url,
-            update_modified=False,
-        )
+    frappe.db.set_value(
+        doc.doctype,
+        doc.name,
+        fieldname,
+        file_doc.file_url,
+        update_modified=False,
+    )
 
 
 def _save_invoice_xml(doc, cleared_invoice_xml):
