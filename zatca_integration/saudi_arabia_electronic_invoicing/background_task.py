@@ -126,15 +126,19 @@ def _run_send_multiple_signed_compliance_invoices_to_zatca():
 
         cutoff_time = add_to_date(now_datetime(), months=-1)
 
+        invoice_filters = {
+            "company": company.name,
+            "custom_zatca_submit_status": ["not in", ["REPORTED", "CLEARED"]],
+            "docstatus": 1,
+            "posting_date": [">=", cutoff_time.date()],
+            "custom_is_zatca_test": 0,
+        }
+        if frappe.db.has_column("Sales Invoice", "custom_skip_zatca_submission"):
+            invoice_filters["custom_skip_zatca_submission"] = 0
+
         invoices = frappe.get_all(
             "Sales Invoice",
-            filters={
-                "company": company.name,
-                "custom_zatca_submit_status": ["not in", ["REPORTED", "CLEARED"]],
-                "docstatus": 1,
-                "posting_date": [">=", cutoff_time.date()],
-                "custom_is_zatca_test": 0,
-            },
+            filters=invoice_filters,
             fields=["name"],
         )
 
