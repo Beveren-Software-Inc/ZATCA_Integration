@@ -1,3 +1,4 @@
+import ast
 import base64
 import io
 import json
@@ -293,6 +294,48 @@ def _handle_success_response(doc, response_json, invoice_data, invoice_request, 
     display_error_ui(response_json.get("validationResults", ""), doc)
 
 
+def _invoice_already_submitted(doc):
+    """True only when the invoice was submitted before this request.
+
+    Frappe sets docstatus to 1 before before_submit runs, so the in-memory
+    value alone cannot tell a normal submit from a later Report or restore.
+    """
+    if doc.get("docstatus") != 1 or not doc.get("name"):
+        return False
+    return frappe.db.get_value(doc.doctype, doc.name, "docstatus") == 1
+
+
+def _attach_invoice_file(doc, fieldname, file_doc):
+    """Store a generated file on the invoice and attach it to that field.
+
+    A normal submit still only sets the field on the document. The submit
+    save writes the link and attaches the file, as before. Invoices that
+    were already submitted never save again, so those links are written
+    directly.
+    """
+    doc.set(fieldname, file_doc.file_url)
+    if not _invoice_already_submitted(doc):
+        return
+
+    frappe.db.set_value(
+        "File",
+        file_doc.name,
+        {
+            "attached_to_doctype": doc.doctype,
+            "attached_to_name": doc.name,
+            "attached_to_field": fieldname,
+        },
+        update_modified=False,
+    )
+    frappe.db.set_value(
+        doc.doctype,
+        doc.name,
+        fieldname,
+        file_doc.file_url,
+        update_modified=False,
+    )
+
+
 def _save_invoice_xml(doc, cleared_invoice_xml):
     """Save cleared invoice XML as file"""
     file_doc = frappe.get_doc(
@@ -304,7 +347,7 @@ def _save_invoice_xml(doc, cleared_invoice_xml):
         }
     )
     file_doc.insert()
-    doc.custom_invoice_xml = file_doc.file_url
+    _attach_invoice_file(doc, "custom_invoice_xml", file_doc)
 
 
 def _save_qr_code(doc, cleared_invoice_xml):
@@ -314,7 +357,7 @@ def _save_qr_code(doc, cleared_invoice_xml):
         {"doctype": "File", "file_name": doc.name + ".png", "content": qr_code, "is_private": False}
     )
     qr_doc.insert()
-    doc.custom_invoice_qr_code = qr_doc.file_url
+    _attach_invoice_file(doc, "custom_invoice_qr_code", qr_doc)
 
 
 # ZATCA Phase-2 QR (TLV) tags for the invoice totals
@@ -446,17 +489,7 @@ def _save_sar_qr_code(doc, cleared_invoice_xml):
             }
         )
         qr_doc.insert()
-
-        doc.custom_invoice_qr_codesar = qr_doc.file_url
-        if doc.get("docstatus") == 1:
-            # Resends operate on submitted documents, so persist the value directly.
-            frappe.db.set_value(
-                doc.doctype,
-                doc.name,
-                "custom_invoice_qr_codesar",
-                qr_doc.file_url,
-                update_modified=False,
-            )
+        _attach_invoice_file(doc, "custom_invoice_qr_codesar", qr_doc)
         return qr_doc.file_url
     except Exception:
         frappe.log_error(
@@ -785,6 +818,86 @@ def round_to_two_places(value):
 
 def round_to_four_places(value):
     return round(value, 4)
+
+
+def _parse_stored_zatca_payload(raw):
+    """Read a Zatca Transactions body stored as JSON or as a Python dict string."""
+    if isinstance(raw, dict):
+        return raw
+    text = (raw or "").strip()
+    if not text:
+        return {}
+    try:
+        parsed = json.loads(text)
+    except json.JSONDecodeError:
+        parsed = ast.literal_eval(text)
+    if not isinstance(parsed, dict):
+        frappe.throw(_("Stored ZATCA payload is not valid"))
+    return parsed
+
+
+def _submitted_invoice_xml_from_transaction(status, request_body, response_body):
+    """Return the XML that was kept after ZATCA accepted the invoice.
+
+    Cleared (B2B) invoices use the XML returned by ZATCA. Reported (B2C)
+    invoices use the signed XML that was sent, because reporting does not
+    return a cleared invoice.
+    """
+    request_payload = _parse_stored_zatca_payload(request_body)
+    response_payload = _parse_stored_zatca_payload(response_body)
+    if status == "CLEARED":
+        cleared_invoice = response_payload.get("clearedInvoice")
+        if not cleared_invoice:
+            frappe.throw(_("The stored ZATCA clearance response has no cleared invoice XML"))
+        return decode_invoice(cleared_invoice)
+    if status == "REPORTED":
+        sent_invoice = request_payload.get("invoice")
+        if not sent_invoice:
+            frappe.throw(_("The stored ZATCA reporting request has no invoice XML"))
+        return decode_invoice(sent_invoice)
+    frappe.throw(_("XML and QR can be restored only for a Cleared or Reported invoice"))
+
+
+@frappe.whitelist()
+def restore_zatca_invoice_files(invoice):
+    """Rebuild and attach the XML and QR from the accepted ZATCA submission.
+
+    Used when an already submitted invoice was sent later and the file links
+    were not saved. This does not send the invoice to ZATCA again.
+    """
+    doc = frappe.get_doc("Sales Invoice", invoice)
+    doc.check_permission("write")
+
+    if doc.docstatus != 1:
+        frappe.throw(_("Submit the Sales Invoice before restoring ZATCA files"))
+
+    status = doc.get("custom_zatca_submit_status")
+    if status not in ("CLEARED", "REPORTED"):
+        frappe.throw(_("XML and QR can be restored only for a Cleared or Reported invoice"))
+
+    transactions = frappe.get_all(
+        "Zatca Transactions",
+        filters={"invoice_id": doc.name, "response_code": ["in", [200, 202]]},
+        fields=["request_body", "response_body"],
+        order_by="transaction_time desc",
+        limit=1,
+    )
+    if not transactions:
+        frappe.throw(_("No successful ZATCA submission was found for {0}").format(doc.name))
+
+    invoice_xml = _submitted_invoice_xml_from_transaction(
+        status, transactions[0].request_body, transactions[0].response_body
+    )
+    _save_invoice_xml(doc, invoice_xml)
+    _save_qr_code(doc, invoice_xml)
+    if status == "CLEARED" and _needs_sar_qr_code(doc.currency, "SAR"):
+        _save_sar_qr_code(doc, invoice_xml)
+
+    return {
+        "custom_invoice_xml": doc.custom_invoice_xml,
+        "custom_invoice_qr_code": doc.custom_invoice_qr_code,
+        "custom_invoice_qr_codesar": doc.get("custom_invoice_qr_codesar"),
+    }
 
 
 @frappe.whitelist()

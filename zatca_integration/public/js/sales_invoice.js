@@ -40,6 +40,7 @@ frappe.ui.form.on('Sales Invoice', {
             frm.toggle_display("custom_zatca_submit_time", enabled);
             frm.trigger('add_submit_button');
         });
+        frm.trigger('add_restore_files_button');
 
         check_multi_sales_invoice_enabled(frm, (enabled) => {
         frm.zatca_enabled = enabled;
@@ -246,6 +247,34 @@ frappe.ui.form.on('Sales Invoice', {
 
         }
 
+    },
+
+    add_restore_files_button: frm => {
+        if (
+            frm.doc.docstatus !== 1 ||
+            !['REPORTED', 'CLEARED'].includes(frm.doc.custom_zatca_submit_status) ||
+            (frm.doc.custom_invoice_xml && frm.doc.custom_invoice_qr_code)
+        ) {
+            return;
+        }
+
+        frm.add_custom_button(__('Restore XML and QR'), () => {
+            frappe.call({
+                method: 'zatca_integration.clearence_util.restore_zatca_invoice_files',
+                args: {
+                    invoice: frm.doc.name
+                },
+                freeze: true,
+                freeze_message: __('Restoring XML and QR from the ZATCA submission...'),
+                callback: function() {
+                    frappe.show_alert({
+                        message: __('XML and QR restored'),
+                        indicator: 'green'
+                    });
+                    frm.reload_doc();
+                }
+            });
+        }, __('ZATCA Actions'));
     },
 
        map_items_to_credit_details: frm => {
