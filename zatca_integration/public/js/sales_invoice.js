@@ -223,6 +223,7 @@ frappe.ui.form.on('Sales Invoice', {
     }
         if (
             frm.doc.docstatus === 1 &&
+            !frm.doc.custom_skip_zatca_submission &&
             frm.doc.custom_zatca_submit_status !== 'REPORTED' &&
             frm.doc.custom_zatca_submit_status !== 'CLEARED'
         ){

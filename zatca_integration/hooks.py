@@ -91,6 +91,7 @@ fixtures = [
                     "Sales Invoice-custom_compliance",
                     "Sales Invoice-custom_cn_ref",
                     "Sales Invoice-custom_is_zatca_test",
+                    "Sales Invoice-custom_skip_zatca_submission",
                     "Sales Invoice-custom_column_break_y4zrs",
                     "Sales Invoice-custom_section_break_c98tv",
                     "Sales Invoice-custom_column_break_9ona2",
