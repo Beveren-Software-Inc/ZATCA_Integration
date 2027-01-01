@@ -10,7 +10,7 @@ import frappe
 import qrcode
 import requests
 from frappe import _
-from frappe.utils import flt, get_datetime
+from frappe.utils import cint, flt, get_datetime
 from lxml import etree
 from requests.auth import HTTPBasicAuth
 
@@ -34,6 +34,9 @@ from zatca_integration.saudi_arabia_electronic_invoicing.utils import (
 
 
 def generate_einvoice(doc, submit_now=True, skip_success_message=False):
+    if cint(doc.get("custom_skip_zatca_submission")):
+        return
+
     company = frappe.get_doc("Company", doc.company)
 
     compliance_csid_doc = None
@@ -775,6 +778,13 @@ def resend_einvoice(doc):
 
     if isinstance(doc, dict):
         doc = frappe.get_doc(doc)
+    if cint(doc.get("custom_skip_zatca_submission")):
+        frappe.throw(
+            _(
+                "This invoice is marked to skip sending to ZATCA. "
+                "Untick Skip Sending to ZATCA first."
+            )
+        )
     generate_einvoice(doc)
 
 
@@ -819,6 +829,15 @@ def bulk_resend_einvoices(invoice_names):
             status = doc.get("custom_zatca_submit_status")
             if status in ("REPORTED", "CLEARED"):
                 skipped.append({"name": name, "message": _("Already {0}").format(status)})
+                continue
+
+            if cint(doc.get("custom_skip_zatca_submission")):
+                skipped.append(
+                    {
+                        "name": name,
+                        "message": _("Skip Sending to ZATCA is ticked"),
+                    }
+                )
                 continue
 
             company = frappe.get_doc("Company", doc.company)

@@ -3,11 +3,43 @@ import hashlib
 import xml.etree.ElementTree as ET
 
 import frappe
+from frappe.utils import cint
+
+
+def is_zatca_enabled_for_doc(doc) -> bool:
+    """True when the Sales Invoice belongs to the ZATCA e-invoicing flow."""
+    if cint(doc.get("custom_is_zatca_test")):
+        return True
+
+    company = doc.get("company")
+    if not company:
+        return False
+
+    company_doc = frappe.get_cached_doc("Company", company)
+    return bool(cint(company_doc.get("custom_enable_zatca_e_invoicing")))
+
+
+def is_zatca_submission_skipped(doc) -> bool:
+    """True when this Sales Invoice must never be sent to ZATCA.
+
+    Either *Skip Sending to ZATCA* is ticked on the invoice, or ZATCA
+    e-invoicing is switched off for the company the invoice belongs to.
+    """
+    if cint(doc.get("custom_skip_zatca_submission")):
+        return True
+
+    return not is_zatca_enabled_for_doc(doc)
 
 
 def validate_sales_invoice(doc, method):
     if not doc.taxes_and_charges:
         frappe.throw("Sales Taxes and Charges Template must be provided.")
+
+    # A ZATCA billing reference is only mandatory for invoices that are sent to
+    # ZATCA. Invoices marked *Skip Sending to ZATCA*, or belonging to a company
+    # with ZATCA e-invoicing switched off, must submit without it.
+    if is_zatca_submission_skipped(doc):
+        return
 
     if doc.is_return and (not doc.return_against and not doc.custom_cn_ref):
         frappe.throw("Go to credit note details and fetch return invoices")
